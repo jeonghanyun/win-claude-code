@@ -32,7 +32,7 @@ import cors from 'cors';
 import { promises as fsPromises } from 'fs';
 import { spawn } from 'child_process';
 import os from 'os';
-import pty from 'node-pty';
+// import pty from 'node-pty'; // Disabled due to build issues
 import fetch from 'node-fetch';
 import mime from 'mime-types';
 
@@ -538,10 +538,8 @@ function handleShellConnection(ws) {
                     const shell = os.platform() === 'win32' ? 'powershell.exe' : 'bash';
                     const shellArgs = os.platform() === 'win32' ? ['-Command', shellCommand] : ['-c', shellCommand];
 
-                    shellProcess = pty.spawn(shell, shellArgs, {
-                        name: 'xterm-256color',
-                        cols: 80,
-                        rows: 24,
+                    // Use child_process.spawn instead of pty due to build issues
+                    shellProcess = spawn(shell, shellArgs, {
                         cwd: process.env.HOME || (os.platform() === 'win32' ? process.env.USERPROFILE : '/'),
                         env: {
                             ...process.env,
@@ -556,7 +554,7 @@ function handleShellConnection(ws) {
                     console.log('🟢 Shell process started with PTY, PID:', shellProcess.pid);
 
                     // Handle data output
-                    shellProcess.onData((data) => {
+                    shellProcess.stdout.on('data', (data) => {
                         if (ws.readyState === ws.OPEN) {
                             let outputData = data;
 
@@ -602,12 +600,12 @@ function handleShellConnection(ws) {
                     });
 
                     // Handle process exit
-                    shellProcess.onExit((exitCode) => {
-                        console.log('🔚 Shell process exited with code:', exitCode.exitCode, 'signal:', exitCode.signal);
+                    shellProcess.on('exit', (exitCode, signal) => {
+                        console.log('🔚 Shell process exited with code:', exitCode, 'signal:', signal);
                         if (ws.readyState === ws.OPEN) {
                             ws.send(JSON.stringify({
                                 type: 'output',
-                                data: `\r\n\x1b[33mProcess exited with code ${exitCode.exitCode}${exitCode.signal ? ` (${exitCode.signal})` : ''}\x1b[0m\r\n`
+                                data: `\r\n\x1b[33mProcess exited with code ${exitCode}${signal ? ` (${signal})` : ''}\x1b[0m\r\n`
                             }));
                         }
                         shellProcess = null;
@@ -623,9 +621,9 @@ function handleShellConnection(ws) {
 
             } else if (data.type === 'input') {
                 // Send input to shell process
-                if (shellProcess && shellProcess.write) {
+                if (shellProcess && shellProcess.stdin) {
                     try {
-                        shellProcess.write(data.data);
+                        shellProcess.stdin.write(data.data);
                     } catch (error) {
                         console.error('Error writing to shell:', error);
                     }
